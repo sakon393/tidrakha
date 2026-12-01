@@ -204,8 +204,6 @@ canvas {
 .slides canvas { will-change: transform; }
 #peek { position: absolute; inset: 0; pointer-events: none; }
 .stage.gliding canvas { transition: transform 0.34s cubic-bezier(0.22, 0.85, 0.24, 1); }
-.move-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 2px; font-size: 13px; color: var(--muted); }
-.move-row .link { flex: none; font-size: 14px; }
 
 .panel { margin-top: 12px; padding: 16px; background: var(--surface); border-radius: 18px; box-shadow: var(--shadow); }
 .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
@@ -247,8 +245,6 @@ canvas {
 }
 .size-grid button.on { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
 
-.retake { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
-.panel .retake { margin-top: 10px; }
 .tool {
   position: relative; display: flex; align-items: center; justify-content: center;
   min-height: 48px; padding: 4px 8px; text-align: center;
@@ -378,6 +374,7 @@ body.editing { overflow: hidden; }
 .te-top button { min-height: 44px; padding: 0 18px; border: 0; border-radius: 22px; background: #2a2f2d; color: #fff; font: inherit; font-weight: 700; }
 .te-top .te-done { background: var(--send); color: var(--send-ink); }
 .te-hint { margin: 8vh 0 0; text-align: center; font-size: 14px; color: #bbb; }
+#teInput[readonly] { caret-color: transparent; }
 #teInput {
   align-self: center; width: auto; max-width: 100%; min-width: 60%;
   padding: 10px 16px; border: 0; border-radius: 6px; outline: none;

@@ -1295,7 +1295,7 @@
       const mainH = SALE_H * u;
       const subH = 62 * u;
       const { x, y } = placeExtra(extra, w, mainH + (strip ? subH : 0));
-      boxedText(priced.text, 800, salePx(u), x, y, w, mainH, COLORS[state.prefs.box], COLORS[state.prefs.text]);
+      boxedText(priced.text, 800, salePx(u), x, y, w, mainH, COLORS[extra.fill] || COLORS[state.prefs.box], COLORS[extra.color] || COLORS[state.prefs.text]);
       if (strip) boxedText(strip, 700, stripPx, x, y + mainH, w, subH, '#000000', COLORS[state.prefs.subText]);
       return;
     }
@@ -1630,7 +1630,7 @@
 
   // --- Wiring ---
 
-  [['productCam', onProduct], ['productLib', onProduct], ['retakeCam', onRetake], ['retakeLib', onRetake],
+  [['productCam', onProduct], ['productLib', onProduct], ['retakeCam', onRetake],
     ].forEach(([id, handler]) => {
     const input = $(id);
     input.addEventListener('change', () => {
@@ -1669,23 +1669,28 @@
 
   // --- Text editor, like LINE: the text is typed over a dark screen with colour dots under it ---
 
-  let editing = null;   // { extra, isNew, before }
+  // { extra, target, keys, isNew, before } for a text; { box: true, target: prefs, keys, before } for a brand's boxes
+  let editing = null;
 
   function paintEditor() {
-    const { extra } = editing;
+    const { target, keys } = editing;
     const input = $('teInput');
-    if (extra.sale) {
-      input.style.color = COLORS[state.prefs.text];
-      input.style.background = COLORS[state.prefs.box];
-    } else {
-      input.style.color = COLORS[extra.color];
-      input.style.background = extra.fill === 'none' ? 'transparent' : COLORS[extra.fill];
-    }
-    document.querySelectorAll('#teColors button').forEach((b) => b.classList.toggle('on', b.dataset.v === extra.color));
-    document.querySelectorAll('#teFills button').forEach((b) => b.classList.toggle('on', b.dataset.v === extra.fill));
+    const fill = keys.fill ? target[keys.fill] : 'black';
+    input.style.color = COLORS[target[keys.color]];
+    input.style.background = fill === 'none' ? 'transparent' : COLORS[fill];
+    document.querySelectorAll('#teColors button').forEach((b) => b.classList.toggle('on', b.dataset.v === target[keys.color]));
+    document.querySelectorAll('#teFills button').forEach((b) => b.classList.toggle('on', b.dataset.v === fill));
   }
 
-  function swatches(box, key, values) {
+  // A brand's box colours apply to every photo.
+  function boxStyleChanged() {
+    savePrefs();
+    state.items.forEach(invalidate);
+    changed();
+    render();
+  }
+
+  function swatches(box, which, values) {
     box.textContent = '';
     values.forEach((v) => {
       const b = box.appendChild(make('button', v === 'none' ? 'none' : ''));
@@ -1694,38 +1699,64 @@
       b.setAttribute('aria-label', v === 'none' ? 'ไม่มีพื้นหลัง' : COLOR_NAMES[v]);
       if (v !== 'none') b.style.background = COLORS[v];
       b.addEventListener('click', () => {
-        editing.extra[key] = v;
+        editing.target[editing.keys[which]] = v;
         paintEditor();
-        extrasChanged();
+        if (editing.box) boxStyleChanged();
+        else extrasChanged();
       });
     });
   }
 
-  function openEditor(extra, isNew) {
-    editing = { extra, isNew, before: { text: extra.text, color: extra.color, fill: extra.fill } };
-    const input = $('teInput');
+  function showEditor(hint, fills) {
     $('textEditor').hidden = false;
     document.body.classList.add('editing');
-    $('teHint').textContent = extra.sale ? 'ใส่ราคาเต็ม แอปจะหักโปรให้เอง' : 'พิมพ์ข้อความ';
-    $('teStyle').hidden = !!extra.sale;
+    $('teHint').textContent = hint;
+    swatches($('teColors'), 'color', Object.keys(COLOR_NAMES));
+    $('teFills').hidden = !fills;
+    $('teFillsLabel').hidden = !fills;
+    if (fills) swatches($('teFills'), 'fill', fills);
+  }
+
+  function openEditor(extra, isNew) {
+    if (extra.sale && !extra.fill) Object.assign(extra, { color: state.prefs.text, fill: state.prefs.box });
+    editing = { extra, target: extra, keys: { color: 'color', fill: 'fill' }, isNew, before: { text: extra.text, color: extra.color, fill: extra.fill } };
+    const input = $('teInput');
+    input.readOnly = false;
+    showEditor(
+      extra.sale ? 'ใส่ราคาเต็ม แอปจะหักโปรให้เอง' : 'พิมพ์ข้อความ',
+      extra.sale ? Object.keys(COLOR_NAMES) : ['none', ...Object.keys(COLOR_NAMES)]
+    );
     Object.assign(input, extra.sale
       ? { value: extra.text, placeholder: 'เช่น 290', inputMode: 'decimal', maxLength: 12 }
       : { value: extra.text, placeholder: 'พิมพ์ข้อความ', inputMode: 'text', maxLength: 80 });
-    if (!extra.sale) {
-      swatches($('teColors'), 'color', Object.keys(COLOR_NAMES));
-      swatches($('teFills'), 'fill', ['none', ...Object.keys(COLOR_NAMES)]);
-    }
     paintEditor();
     input.focus();   // straight from the tap, so the iPhone keyboard opens
   }
 
+  // Tapping a brand's price box or size box: the same colour dots, with a sample instead of typing.
+  function openBoxStyle(name) {
+    const sizes = name === 'sizes';
+    const keys = sizes ? { color: 'subText' } : { color: 'text', fill: 'box' };
+    editing = { box: true, target: state.prefs, keys, before: { ...state.prefs } };
+    showEditor(sizes ? 'สีตัวหนังสือในกล่องไซส์ ใช้กับทุกรูป' : 'สีกล่องราคา ใช้กับทุกรูป', sizes ? null : ['red', 'black', 'yellow', 'white']);
+    Object.assign($('teInput'), { value: sizes ? 'S M L XL' : '1,790.-', readOnly: true });
+    paintEditor();
+  }
+
   function closeEditor(keep) {
     if (!editing) return;
-    const { extra, isNew, before } = editing;
+    const done = editing;
     editing = null;
     $('textEditor').hidden = true;
     document.body.classList.remove('editing');
     $('teInput').blur();
+    $('teInput').readOnly = false;
+    if (done.box) {
+      if (!keep) Object.assign(state.prefs, done.before);
+      boxStyleChanged();
+      return;
+    }
+    const { extra, isNew, before } = done;
     if (!keep) Object.assign(extra, before);
     if (!extra.text.trim() || (!keep && isNew)) {
       removeExtra(extra);
@@ -1750,6 +1781,7 @@
     onExtraPhoto(file);
   });
   $('teInput').addEventListener('input', () => {
+    if (!editing || editing.box) return;
     editing.extra.text = $('teInput').value;
     extrasChanged();
   });
@@ -1770,40 +1802,6 @@
   $('noSizesBtn').addEventListener('click', () => {
     item().sizes.clear();
     sizesChanged();
-  });
-
-  document.querySelectorAll('.seg').forEach((seg) => {
-    const key = seg.dataset.opt;
-    const paint = () => seg.querySelectorAll('button').forEach((b) => {
-      const on = b.dataset.v === state.prefs[key];
-      b.classList.toggle('on', on);
-      b.setAttribute('aria-pressed', on);
-    });
-    seg.addEventListener('click', (e) => {
-      const btn = e.target.closest('button');
-      if (!btn) return;
-      state.prefs[key] = btn.dataset.v;
-      savePrefs();
-      paint();
-      state.items.forEach(invalidate);   // colours and size apply to every item
-      changed();
-      render();
-    });
-    seg.paint = paint;
-  });
-
-  function paintScale() {
-    $('scaleRange').value = state.prefs.scale;
-    $('scaleValue').textContent = state.prefs.scale;
-  }
-
-  $('scaleRange').addEventListener('input', () => {
-    state.prefs.scale = Number($('scaleRange').value);
-    savePrefs();
-    paintScale();
-    state.items.forEach(invalidate);
-    changed();
-    render();
   });
 
   function canvasPoint(e) {
@@ -1880,7 +1878,6 @@
     else {
       state.prefs.scale = Math.round(clamp(pinch.from * ratio, 50, 200));
       savePrefs();
-      paintScale();
       state.items.forEach(invalidate);
     }
     changed();
@@ -1892,6 +1889,9 @@
       const { added } = drag;
       if (state.selected === added.id && added.kind === 'text') openEditor(added, false);
       else select(added);
+    } else if (drag.name) {
+      select(null);
+      openBoxStyle(drag.name === 'price2' ? 'price' : drag.name);
     } else if (state.selected) {
       select(null);
     }
@@ -2021,13 +2021,6 @@
   $('earlierBtn').addEventListener('click', () => slideTo(-1));
   $('laterBtn').addEventListener('click', () => slideTo(1));
 
-  $('resetPosBtn').addEventListener('click', () => {
-    item().moved = emptyMoved();
-    item().extras.forEach((extra, i) => { extra.at = startPoint(i); });
-    changed();
-    render();
-  });
-
   $('backBtn').addEventListener('click', goBack);
   $('nextBtn').addEventListener('click', nextItem);
   sendBtn.addEventListener('click', send);
@@ -2045,8 +2038,6 @@
 
   loadPrefs();
   loadStockFiles();
-  document.querySelectorAll('.seg').forEach((seg) => seg.paint());
-  paintScale();
   buildBrands();
 
   // sessionStorage ends with the app, so an empty one means it was swiped away.

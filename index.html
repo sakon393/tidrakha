@@ -94,55 +94,14 @@
               <input id="toolImageInput" type="file" accept="image/*">
               <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m4 18 5-5 4 4 3-3 4 4"/></svg>
             </label>
+            <label id="toolRetake" aria-label="ถ่ายรูปใหม่">
+              <input id="retakeCam" type="file" accept="image/*" capture="environment">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3.5l1.8-2.5h5.4L16.5 8H20v11H4z"/><circle cx="12" cy="13.2" r="3.4"/></svg>
+            </label>
           </div>
           <button id="extraDelete" class="extra-delete" type="button" aria-label="ลบ" hidden>×</button>
         </div>
       </div>
-      <div class="move-row">
-        <span>ลากเพื่อย้าย ใช้สองนิ้วถ่างเพื่อขยาย แตะข้อความเพื่อแก้</span>
-        <button id="resetPosBtn" class="link" type="button">คืนตำแหน่งเดิม</button>
-      </div>
-
-      <div class="retake" role="group" aria-label="เปลี่ยนรูปสินค้า">
-        <label class="tool"><input id="retakeCam" type="file" accept="image/*" capture="environment">ถ่ายรูปใหม่</label>
-        <label class="tool"><input id="retakeLib" type="file" accept="image/*">เลือกรูปใหม่จากคลัง</label>
-      </div>
-
-      <details class="panel more">
-        <summary>ปรับสีและขนาด</summary>
-        <label class="opt">
-          <span>ขนาด</span>
-          <input id="scaleRange" type="range" min="50" max="200">
-          <output id="scaleValue"></output>
-        </label>
-        <div class="opt" role="group" aria-label="สีกล่องราคา">
-          <span>สีกล่องราคา</span>
-          <div class="seg" data-opt="box">
-            <button type="button" data-v="red">แดง</button>
-            <button type="button" data-v="black">ดำ</button>
-            <button type="button" data-v="yellow">เหลือง</button>
-            <button type="button" data-v="white">ขาว</button>
-          </div>
-        </div>
-        <div class="opt" role="group" aria-label="สีตัวเลขราคา">
-          <span>สีตัวเลขราคา</span>
-          <div class="seg" data-opt="text">
-            <button type="button" data-v="white">ขาว</button>
-            <button type="button" data-v="black">ดำ</button>
-            <button type="button" data-v="yellow">เหลือง</button>
-            <button type="button" data-v="red">แดง</button>
-          </div>
-        </div>
-        <div class="opt" role="group" aria-label="สีตัวหนังสือในกล่องดำ">
-          <span>สีตัวหนังสือกล่องดำ</span>
-          <div class="seg" data-opt="subText">
-            <button type="button" data-v="white">ขาว</button>
-            <button type="button" data-v="yellow">เหลือง</button>
-            <button type="button" data-v="red">แดง</button>
-          </div>
-        </div>
-      </details>
-
       <div id="detailsPanel" class="panel">
         <div class="size-head">
           <h2>รายละเอียดสินค้า</h2>
@@ -200,7 +159,7 @@
     <div id="teStyle">
       <p class="te-label">สีตัวอักษร</p>
       <div id="teColors" class="te-colors"></div>
-      <p class="te-label">พื้นหลัง</p>
+      <p id="teFillsLabel" class="te-label">พื้นหลัง</p>
       <div id="teFills" class="te-colors"></div>
     </div>
   </div>

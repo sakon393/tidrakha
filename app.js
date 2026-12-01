@@ -933,6 +933,11 @@
       extra[key] = value;
       extrasChanged();
     };
+    if (extra.sale) {
+      card.appendChild(make('p', 'chart-hint', 'ขนาด ฟอนต์ และสี เหมือนกล่องราคาหลัก ปรับได้ที่ ปรับสีและขนาด'));
+      card.appendChild(make('div', 'extra-actions')).appendChild(removeButton('ลบข้อความนี้', extra));
+      return card;
+    }
     const colors = Object.entries(COLOR_NAMES);
     card.appendChild(optionRow('สีตัวหนังสือ', colors, extra.color, set('color')));
     card.appendChild(optionRow('พื้นหลัง', [['none', 'ไม่มี'], ...colors], extra.fill, set('fill')));
@@ -1196,14 +1201,19 @@
     if (fullText) boxedText(fullText, 700, subPx, x, y + (priceText ? mainH : 0), w, subH, '#000000', COLORS[state.prefs.subText]);
   }
 
+  // The red sale box: product texts use the same font, height and width as the main price.
+  const SALE_H = 100;
+  const salePx = (u) => Math.round(58 * u);
+  const saleWidth = (u, text) => Math.min(OUTPUT * 0.9, Math.max(618 * u, text ? inkOf(text, 800, salePx(u)).width + 64 * u : 0));
+
   // A red price box with an optional black strip of sizes under it (CCOO / CPS / JASPAL).
   function drawSaleBox(name, u, text, strip, w, defaultX) {
     if (!text && !strip) return;
-    const mainH = 100 * u;
+    const mainH = SALE_H * u;
     const subH = 62 * u;
     const h = (text ? mainH : 0) + (strip ? subH : 0);
     const { x, y } = placeBlock(name, w, h, defaultX, 108 * u);
-    if (text) boxedText(text, 800, Math.round(58 * u), x, y, w, mainH, COLORS[state.prefs.box], COLORS[state.prefs.text]);
+    if (text) boxedText(text, 800, salePx(u), x, y, w, mainH, COLORS[state.prefs.box], COLORS[state.prefs.text]);
     if (strip) boxedText(strip, 700, Math.round(34 * u), x, y + (text ? mainH : 0), w, subH, '#000000', COLORS[state.prefs.subText]);
   }
 
@@ -1231,7 +1241,7 @@
     // Sample 3: one box in the middle; shoes add their sizes under it.
     const text = first ? first.text : '';
     const strip = chosenSizes(it).join(' ');
-    const w = Math.min(OUTPUT * 0.9, Math.max(618 * u, text ? inkOf(text, 800, Math.round(58 * u)).width + 64 * u : 0));
+    const w = saleWidth(u, text);
     drawSaleBox('price', u, text, strip, w, (OUTPUT - w) / 2);
   }
 
@@ -1339,9 +1349,17 @@
   }
 
   function drawTextExtra(extra) {
-    const typed = extra.text.trim();
-    const priced = extra.sale && typed ? salePrice(typed, subject.promo) : null;
-    const text = priced ? priced.text : typed;
+    if (extra.sale) {
+      const priced = salePrice(extra.text, subject.promo);
+      if (!priced) return;
+      const u = state.prefs.scale / 100;
+      const w = saleWidth(u, priced.text);
+      const h = SALE_H * u;
+      const { x, y } = placeExtra(extra, w, h);
+      boxedText(priced.text, 800, salePx(u), x, y, w, h, COLORS[state.prefs.box], COLORS[state.prefs.text]);
+      return;
+    }
+    const text = extra.text.trim();
     if (!text) return;
     const { px } = extra;
     const w = Math.min(inkOf(text, 700, px).width + px, OUTPUT * 0.9);

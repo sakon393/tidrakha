@@ -834,12 +834,12 @@
     buildExtras();
   }
 
-  function addText() {
+  // sale: CCOO / CPS / JASPAL product text, typed as a full price and drawn like "290-50%=145".
+  function addText(sale) {
     const it = item();
-    it.extras.push({
-      kind: 'text', id: nextId(), at: startPoint(it.extras.length),
-      text: '', color: 'white', fill: 'black', px: TEXT_PX,
-    });
+    it.extras.push(sale === true
+      ? { kind: 'text', sale: true, id: nextId(), at: startPoint(it.extras.length), text: '', color: 'white', fill: 'red', px: 58 }
+      : { kind: 'text', id: nextId(), at: startPoint(it.extras.length), text: '', color: 'white', fill: 'black', px: TEXT_PX });
     extrasChanged();
     buildExtras();
     const inputs = $('textList').querySelectorAll('input');
@@ -920,9 +920,11 @@
   function textCard(extra) {
     const card = make('div', 'extra-card');
     const field = card.appendChild(make('label', 'field'));
-    field.appendChild(make('span', '', 'ข้อความ'));
+    field.appendChild(make('span', '', extra.sale ? 'ราคาเต็มของสินค้าชิ้นนี้' : 'ข้อความ'));
     const input = field.appendChild(make('input'));
-    Object.assign(input, { value: extra.text, placeholder: 'พิมพ์ข้อความ', maxLength: 80, autocomplete: 'off' });
+    Object.assign(input, extra.sale
+      ? { value: extra.text, placeholder: 'เช่น 290', maxLength: 12, autocomplete: 'off', inputMode: 'decimal' }
+      : { value: extra.text, placeholder: 'พิมพ์ข้อความ', maxLength: 80, autocomplete: 'off' });
     input.addEventListener('input', () => {
       extra.text = input.value;
       extrasChanged();
@@ -1016,19 +1018,13 @@
     $('priceLabel').textContent = sale ? (two ? 'ราคาเต็ม ตัวที่ 1' : 'ราคาเต็ม') : 'ราคาขาย';
     priceInput.placeholder = sale ? 'เช่น 695' : 'เช่น 1790';
     $('fullField').hidden = sale;
+    $('codeField').hidden = sale;   // CCOO / CPS / JASPAL photos carry no product code
+    $('addSaleTextBtn').hidden = !sale;
     $('price2Field').hidden = !two;
     $('price2').value = it.price2;
     const box = $('saleOpts');
     box.textContent = '';
     if (!sale) return;
-    const brand = Catalog.BRANDS.find((b) => b.id === it.brandId);
-    box.appendChild(optionRow('โปร', brand.promos.map((p) => [p, `${p}%`]), it.promo, (p) => {
-      it.promo = p;
-      state.prefs.promo = p;   // the next items follow
-      savePrefs();
-      changed();
-      render();
-    }));
     if (it.category.sale === 'clothes') {
       box.appendChild(optionRow('จำนวน', [[1, 'ถ่าย 1 ตัว'], [2, 'ถ่าย 2 ตัว']], it.count, (count) => {
         it.count = count;
@@ -1343,7 +1339,9 @@
   }
 
   function drawTextExtra(extra) {
-    const text = extra.text.trim();
+    const typed = extra.text.trim();
+    const priced = extra.sale && typed ? salePrice(typed, subject.promo) : null;
+    const text = priced ? priced.text : typed;
     if (!text) return;
     const { px } = extra;
     const w = Math.min(inkOf(text, 700, px).width + px, OUTPUT * 0.9);
@@ -1431,7 +1429,6 @@
     const sizeU = u * (it.sizeScale / 100);
     if (isSale(it)) {
       composeSale(it, u, sizeU);
-      if (code) drawCodeBlock(u, code);
       drawExtras(it);
       return;
     }
@@ -1684,7 +1681,8 @@
     });
   });
 
-  $('addTextBtn').addEventListener('click', addText);
+  $('addTextBtn').addEventListener('click', () => addText(false));
+  $('addSaleTextBtn').addEventListener('click', () => addText(true));
 
   $('allSizesBtn').addEventListener('click', () => {
     sizeRows(item()).forEach(({ key }) => item().sizes.add(key));

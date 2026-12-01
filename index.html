@@ -87,10 +87,19 @@
         <div class="slides">
           <canvas id="peek" width="1080" height="1080" aria-hidden="true" hidden></canvas>
           <canvas id="canvas" width="1080" height="1080"></canvas>
+          <div id="photoTools" class="photo-tools" role="group" aria-label="แต่งรูป">
+            <button id="toolText" type="button" aria-label="เพิ่มข้อความ">T</button>
+            <button id="toolPrice" type="button" aria-label="เพิ่มข้อความสินค้า" hidden>฿</button>
+            <label id="toolImage" aria-label="เพิ่มรูปภาพ">
+              <input id="toolImageInput" type="file" accept="image/*">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m4 18 5-5 4 4 3-3 4 4"/></svg>
+            </label>
+          </div>
+          <button id="extraDelete" class="extra-delete" type="button" aria-label="ลบ" hidden>×</button>
         </div>
       </div>
       <div class="move-row">
-        <span>ลากกล่องเพื่อย้ายตำแหน่ง</span>
+        <span>ลากเพื่อย้าย ใช้สองนิ้วถ่างเพื่อขยาย แตะข้อความเพื่อแก้</span>
         <button id="resetPosBtn" class="link" type="button">คืนตำแหน่งเดิม</button>
       </div>
 
@@ -200,6 +209,21 @@
     <p id="sendNote" class="send-note" hidden></p>
     <button id="sendBtn" class="send" type="button" disabled>ส่งเข้า LINE</button>
   </footer>
+
+  <div id="textEditor" class="text-editor" role="dialog" aria-label="แก้ข้อความ" hidden>
+    <div class="te-top">
+      <button id="teCancel" type="button">ยกเลิก</button>
+      <button id="teDone" class="te-done" type="button">เสร็จ</button>
+    </div>
+    <p id="teHint" class="te-hint"></p>
+    <input id="teInput" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="80">
+    <div id="teStyle">
+      <p class="te-label">สีตัวอักษร</p>
+      <div id="teColors" class="te-colors"></div>
+      <p class="te-label">พื้นหลัง</p>
+      <div id="teFills" class="te-colors"></div>
+    </div>
+  </div>
 
   <div id="camera" class="camera" role="dialog" aria-label="กล้อง" hidden>
     <div class="cam-top">

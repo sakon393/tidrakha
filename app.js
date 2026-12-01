@@ -78,6 +78,8 @@
     prefs: { scale: 100, box: 'red', text: 'white', subText: 'white', promo: 50 },
     blocks: {},             // where each block is drawn, in canvas pixels
     drag: null,
+    pinch: null,            // two fingers resizing a text, picture or box
+    selected: null,         // id of the added text or picture with the × on it
     framing: null,          // id of the added picture being adjusted inside its shape
   };
 
@@ -579,6 +581,7 @@
     codeInput.value = it.code;
     state.drag = null;
     state.framing = null;
+    state.selected = null;
     buildSizes();
     buildExtras();
     paintCodeHint(it, stockMatch(it));
@@ -830,11 +833,21 @@
     it.extras = it.extras.filter((one) => one !== extra);
     forgetExtra(extra);
     if (state.framing === extra.id) state.framing = null;
+    if (state.selected === extra.id) state.selected = null;
     extrasChanged();
     buildExtras();
   }
 
   // sale: CCOO / CPS / JASPAL product text, typed as a full price and drawn like "290-50%=145".
+  function newText(sale) {
+    const it = item();
+    const extra = sale === true
+      ? { kind: 'text', sale: true, id: nextId(), at: startPoint(it.extras.length), text: '', color: 'white', fill: 'red', px: 58 }
+      : { kind: 'text', id: nextId(), at: startPoint(it.extras.length), text: '', color: 'white', fill: 'black', px: TEXT_PX };
+    it.extras.push(extra);
+    return extra;
+  }
+
   function addText(sale) {
     const it = item();
     it.extras.push(sale === true
@@ -858,6 +871,7 @@
       };
       it.extras.push(extra);
       keepPhoto(extra, blob);
+      state.selected = extra.id;
       extrasChanged();
       buildExtras();
     } catch (e) {
@@ -1025,6 +1039,7 @@
     $('fullField').hidden = sale;
     $('codeField').hidden = sale;   // CCOO / CPS / JASPAL photos carry no product code
     $('addSaleTextBtn').hidden = !sale;
+    $('toolPrice').hidden = !sale;
     $('price2Field').hidden = !two;
     $('price2').value = it.price2;
     const box = $('saleOpts');
@@ -1464,8 +1479,37 @@
   function render() {
     const it = item();
     state.blocks = {};
-    if (!it || !it.category || !it.img) return;
+    if (!it || !it.category || !it.img) {
+      placeDelete(null);
+      return;
+    }
     compose(it, ctx, state.blocks);
+    const chosen = (state.blocks.extras || []).find((b) => b.extra.id === state.selected);
+    if (chosen) {   // on screen only, never in the sent image
+      ctx.save();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 4;
+      ctx.setLineDash([14, 10]);
+      ctx.strokeRect(chosen.x - 6, chosen.y - 6, chosen.w + 12, chosen.h + 12);
+      ctx.restore();
+    }
+    placeDelete(chosen || null);
+  }
+
+  // The × sits on the top-right corner of the chosen text or picture.
+  function placeDelete(b) {
+    const btn = $('extraDelete');
+    btn.hidden = !b;
+    if (!b) return;
+    const k = canvas.clientWidth / OUTPUT;
+    const half = 15;
+    btn.style.left = `${Math.max(0, Math.min(canvas.clientWidth - half * 2, (b.x + b.w + 6) * k - half))}px`;
+    btn.style.top = `${Math.max(0, Math.min(canvas.clientHeight - half * 2, (b.y - 6) * k - half))}px`;
+  }
+
+  function select(extra) {
+    state.selected = extra ? extra.id : null;
+    render();
   }
 
   // JPEGs are built ahead of the tap: Safari only allows the share sheet straight
@@ -1699,6 +1743,101 @@
     });
   });
 
+  // --- Text editor, like LINE: the text is typed over a dark screen with colour dots under it ---
+
+  let editing = null;   // { extra, isNew, before }
+
+  function paintEditor() {
+    const { extra } = editing;
+    const input = $('teInput');
+    if (extra.sale) {
+      input.style.color = COLORS[state.prefs.text];
+      input.style.background = COLORS[state.prefs.box];
+    } else {
+      input.style.color = COLORS[extra.color];
+      input.style.background = extra.fill === 'none' ? 'transparent' : COLORS[extra.fill];
+    }
+    document.querySelectorAll('#teColors button').forEach((b) => b.classList.toggle('on', b.dataset.v === extra.color));
+    document.querySelectorAll('#teFills button').forEach((b) => b.classList.toggle('on', b.dataset.v === extra.fill));
+  }
+
+  function swatches(box, key, values) {
+    box.textContent = '';
+    values.forEach((v) => {
+      const b = box.appendChild(make('button', v === 'none' ? 'none' : ''));
+      b.type = 'button';
+      b.dataset.v = v;
+      b.setAttribute('aria-label', v === 'none' ? 'ไม่มีพื้นหลัง' : COLOR_NAMES[v]);
+      if (v !== 'none') b.style.background = COLORS[v];
+      b.addEventListener('click', () => {
+        editing.extra[key] = v;
+        paintEditor();
+        extrasChanged();
+      });
+    });
+  }
+
+  function openEditor(extra, isNew) {
+    editing = { extra, isNew, before: { text: extra.text, color: extra.color, fill: extra.fill } };
+    const input = $('teInput');
+    $('textEditor').hidden = false;
+    document.body.classList.add('editing');
+    $('teHint').textContent = extra.sale ? 'ใส่ราคาเต็ม แอปจะหักโปรให้เอง' : 'พิมพ์ข้อความ';
+    $('teStyle').hidden = !!extra.sale;
+    Object.assign(input, extra.sale
+      ? { value: extra.text, placeholder: 'เช่น 290', inputMode: 'decimal', maxLength: 12 }
+      : { value: extra.text, placeholder: 'พิมพ์ข้อความ', inputMode: 'text', maxLength: 80 });
+    if (!extra.sale) {
+      swatches($('teColors'), 'color', Object.keys(COLOR_NAMES));
+      swatches($('teFills'), 'fill', ['none', ...Object.keys(COLOR_NAMES)]);
+    }
+    paintEditor();
+    input.focus();   // straight from the tap, so the iPhone keyboard opens
+  }
+
+  function closeEditor(keep) {
+    if (!editing) return;
+    const { extra, isNew, before } = editing;
+    editing = null;
+    $('textEditor').hidden = true;
+    document.body.classList.remove('editing');
+    $('teInput').blur();
+    if (!keep) Object.assign(extra, before);
+    if (!extra.text.trim() || (!keep && isNew)) {
+      removeExtra(extra);
+      return;
+    }
+    state.selected = extra.id;
+    extrasChanged();
+    buildExtras();
+  }
+
+  $('toolText').addEventListener('click', () => {
+    if (!item() || !item().img) return;
+    openEditor(newText(false), true);
+  });
+  $('toolPrice').addEventListener('click', () => {
+    if (!item() || !item().img) return;
+    openEditor(newText(true), true);
+  });
+  $('toolImageInput').addEventListener('change', () => {
+    const file = $('toolImageInput').files[0];
+    $('toolImageInput').value = '';
+    onExtraPhoto(file);
+  });
+  $('teInput').addEventListener('input', () => {
+    editing.extra.text = $('teInput').value;
+    extrasChanged();
+  });
+  $('teInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') closeEditor(true); });
+  $('teDone').addEventListener('click', () => closeEditor(true));
+  $('teCancel').addEventListener('click', () => closeEditor(false));
+  $('extraDelete').addEventListener('click', () => {
+    const extra = item().extras.find((one) => one.id === state.selected);
+    if (extra) removeExtra(extra);
+  });
+  window.addEventListener('resize', () => render());
+
   $('addTextBtn').addEventListener('click', () => addText(false));
   $('addSaleTextBtn').addEventListener('click', () => addText(true));
 
@@ -1768,22 +1907,96 @@
 
   const framedExtra = () => item().extras.find((extra) => extra.id === state.framing && extra.img);
 
+  // --- Fingers on the photo: drag to move, tap to choose or edit, two fingers to resize ---
+
+  const pointers = new Map();   // pointerId -> point on the photo
+  const TAP_PX = 24;            // photo pixels a finger may wander and still be a tap
+
+  const gap = () => {
+    const [a, b] = [...pointers.values()];
+    return Math.hypot(a.x - b.x, a.y - b.y) || 1;
+  };
+
+  // What two fingers resize: the chosen text or picture, else whatever is under them.
+  function pinchTarget(mid) {
+    const it = item();
+    const chosen = it.extras.find((extra) => extra.id === state.selected);
+    if (chosen) return { extra: chosen };
+    const added = extraAt(mid);
+    if (added) return { extra: added.extra };
+    const name = blockAt(mid);
+    return name ? { block: name } : null;
+  }
+
+  function startPinch() {
+    const [a, b] = [...pointers.values()];
+    const target = pinchTarget({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    const { drag } = state;
+    state.drag = null;
+    if (drag && drag.swipe) finishSwipe(drag, false);
+    if (!target) return;
+    const it = item();
+    let from;
+    if (target.extra && target.extra.kind === 'image') from = target.extra.size;
+    else if (target.extra && !target.extra.sale) from = target.extra.px;
+    else if (target.block === 'sizes') from = it.sizeScale;
+    else from = state.prefs.scale;   // price boxes and product prices grow together
+    if (target.extra) state.selected = target.extra.id;
+    state.pinch = { ...target, from, gap: gap() };
+  }
+
+  function applyPinch() {
+    const { pinch } = state;
+    const ratio = gap() / pinch.gap;
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const it = item();
+    if (pinch.extra && pinch.extra.kind === 'image') pinch.extra.size = clamp(pinch.from * ratio, 0.08, 1);
+    else if (pinch.extra && !pinch.extra.sale) pinch.extra.px = Math.round(clamp(pinch.from * ratio, 16, 200));
+    else if (pinch.block === 'sizes') it.sizeScale = Math.round(clamp(pinch.from * ratio, 40, 150));
+    else {
+      state.prefs.scale = Math.round(clamp(pinch.from * ratio, 50, 200));
+      savePrefs();
+      paintScale();
+      state.items.forEach(invalidate);
+    }
+    changed();
+    render();
+  }
+
+  function onTap(drag) {
+    if (drag.added) {
+      const { added } = drag;
+      if (state.selected === added.id && added.kind === 'text') openEditor(added, false);
+      else select(added);
+    } else if (state.selected) {
+      select(null);
+    }
+  }
+
   canvas.addEventListener('pointerdown', (e) => {
     if (!item() || !item().img || sliding) return;
     const p = canvasPoint(e);
+    canvas.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, p);
+    if (pointers.size === 2) {
+      startPinch();
+      return;
+    }
+    if (pointers.size > 2) return;
     const framed = framedExtra();
     const added = extraAt(p);
     const name = blockAt(p);
-    canvas.setPointerCapture(e.pointerId);
     if (framed) {
       state.drag = { framed, start: p, crop: { ...framed.crop } };
     } else if (added) {
-      state.drag = { added: added.extra, dx: p.x - (added.x + added.w / 2), dy: p.y - (added.y + added.h / 2) };
+      state.drag = { added: added.extra, start: p, tap: true, dx: p.x - (added.x + added.w / 2), dy: p.y - (added.y + added.h / 2) };
     } else if (name) {
       const b = state.blocks[name];
-      state.drag = { name, dx: p.x - b.x, dy: p.y - b.y };
+      state.drag = { name, start: p, tap: true, dx: p.x - b.x, dy: p.y - b.y };
     } else if (state.items.length > 1) {
-      state.drag = { swipe: true, fromX: e.clientX, travel: 0 };   // the photo itself never moves
+      state.drag = { swipe: true, start: p, tap: true, fromX: e.clientX, travel: 0 };   // the photo itself never moves
+    } else {
+      state.drag = { start: p, tap: true };
     }
   });
 
@@ -1802,32 +2015,53 @@
   }
 
   canvas.addEventListener('pointermove', (e) => {
+    if (pointers.has(e.pointerId)) pointers.set(e.pointerId, canvasPoint(e));
+    if (state.pinch) {
+      if (pointers.size >= 2) applyPinch();
+      return;
+    }
     const { drag } = state;
     if (!drag) return;
     const it = item();
     const p = canvasPoint(e);
+    if (drag.tap) {
+      if (Math.hypot(p.x - drag.start.x, p.y - drag.start.y) < TAP_PX) return;
+      drag.tap = false;
+      if (drag.added) state.selected = drag.added.id;   // moving a text or picture also chooses it
+    }
     if (drag.framed) {
       dragCrop(p);
     } else if (drag.added) {
       drag.added.at = { x: (p.x - drag.dx) / OUTPUT, y: (p.y - drag.dy) / OUTPUT };
     } else if (drag.name) {
       it.moved[drag.name] = { x: (p.x - drag.dx) / OUTPUT, y: (p.y - drag.dy) / OUTPUT };
-    } else {
+    } else if (drag.swipe) {
       drag.travel = e.clientX - drag.fromX;
       followFinger(drag);
+      return;
+    } else {
       return;
     }
     changed();
     render();
   });
 
-  function endDrag() {
+  function endDrag(e) {
+    pointers.delete(e.pointerId);
+    if (state.pinch) {
+      if (pointers.size < 2) state.pinch = null;   // lifting one finger ends the resize, not starts a drag
+      return;
+    }
     const { drag } = state;
     state.drag = null;
-    if (drag && drag.swipe) finishSwipe(drag, Math.abs(drag.travel) >= SWIPE_PX);
+    if (!drag) return;
+    if (drag.tap) onTap(drag);
+    else if (drag.swipe) finishSwipe(drag, Math.abs(drag.travel) >= SWIPE_PX);
   }
   canvas.addEventListener('pointerup', endDrag);
-  canvas.addEventListener('pointercancel', () => {
+  canvas.addEventListener('pointercancel', (e) => {
+    pointers.delete(e.pointerId);
+    state.pinch = null;
     const { drag } = state;
     state.drag = null;
     if (drag && drag.swipe) finishSwipe(drag, false);
@@ -1836,7 +2070,8 @@
   canvas.addEventListener('touchstart', (e) => {
     if (!item() || !item().img) return;
     const p = canvasPoint(e.touches[0]);
-    if (state.framing || extraAt(p) || blockAt(p)) e.preventDefault();
+    // Two fingers on the photo always resize, never zoom the page.
+    if (e.touches.length > 1 || state.framing || extraAt(p) || blockAt(p)) e.preventDefault();
   }, { passive: false });
 
   // Swiping anywhere else on the form also changes item. Inputs keep their own

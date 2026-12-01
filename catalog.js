@@ -85,6 +85,14 @@
   };
   const NIKE_CATEGORIES = ADIDAS_CATEGORIES.map((c) => (NIKE_SIZES[c.id] ? { ...c, ...NIKE_SIZES[c.id] } : c));
 
+  // CCOO / CPS / JASPAL: prices are typed in full and the promotion is taken off.
+  // sale: 'clothes' = one or two pieces per photo, 'single' = one red price box in the middle.
+  const SALE_CATEGORIES = [
+    { id: 'clothes', name: 'เสื้อผ้า', icon: '👕', sizes: [], sale: 'clothes', names: ['XS', 'S', 'M', 'L', 'XL', '2XL'], step: 2, bottom: 1020 },
+    { id: 'shoes', name: 'รองเท้า', icon: '👟', sale: 'single', ...menWomen(['40', '41', '42', '43', '44', '45'], ['35', '36', '37', '38', '39', '40']) },
+    { id: 'accessories', name: 'หมวก กระเป๋า สร้อย', icon: '🧢', sizes: [], sale: 'single' },
+  ];
+
   // Brand marks from Simple Icons (CC0), drawn on a 24 × 24 box.
   const LOGOS = {
     adidas: 'm24 19.535-8.697-15.07-4.659 2.687 7.145 12.383Zm-8.287 0L9.969 9.59 5.31 12.277l4.192 7.258ZM4.658 14.723l2.776 4.812H1.223L0 17.41Z',
@@ -97,7 +105,7 @@
     { id: 'puma', name: 'PUMA', logo: LOGOS.puma, categories: PUMA_CATEGORIES },
     // Same as adidas except sneakers and sandals, which have men's and women's sizes.
     { id: 'nike', name: 'NIKE', logo: LOGOS.nike, categories: NIKE_CATEGORIES },
-    { id: 'ccoo', name: 'CCOO', categories: null },
+    { id: 'ccoo', name: 'CCOO / CPS / JASPAL', promos: [50, 60, 70, 80, 90], categories: SALE_CATEGORIES },
   ];
 
   root.Catalog = { BRANDS };

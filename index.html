@@ -43,6 +43,7 @@
 
     <section id="screenCategory" aria-label="เลือกหมวดสินค้า" hidden>
       <h2 class="center">เลือกหมวดสินค้า</h2>
+      <div id="promoRow" class="promo-row" hidden></div>
       <div id="categoryGrid" class="category-grid"></div>
     </section>
 
@@ -137,12 +138,17 @@
         <div class="size-head">
           <h2>รายละเอียดสินค้า</h2>
         </div>
+        <div id="saleOpts"></div>
         <div class="fields">
           <label class="field wide">
-            <span>ราคาขาย</span>
+            <span id="priceLabel">ราคาขาย</span>
             <input id="price" class="main-price" inputmode="decimal" autocomplete="off" placeholder="เช่น 1790">
           </label>
-          <label class="field">
+          <label id="price2Field" class="field wide" hidden>
+            <span>ราคาเต็ม ตัวที่ 2</span>
+            <input id="price2" class="main-price" inputmode="decimal" autocomplete="off" placeholder="เช่น 1295">
+          </label>
+          <label id="fullField" class="field">
             <span>ราคาปกติ</span>
             <input id="fullPrice" inputmode="decimal" autocomplete="off" placeholder="เช่น 4300">
           </label>

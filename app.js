@@ -38,7 +38,9 @@
   const statusEl = $('status');
   const sendBtn = $('sendBtn');
 
-  const emptyMoved = () => ({ price: null, code: null, sizes: null });
+  const emptyMoved = () => ({ price: null, price2: null, code: null, sizes: null });
+  // One piece of clothing on a CCOO / CPS / JASPAL photo. off: sizes tapped out of a top's chart.
+  const newPiece = () => ({ kind: 'top', size: '', value: '', custom: '', off: [] });
 
   const allChartSizes = (category) => (category && category.sizeChart ? category.sizeChart.names : []);
 
@@ -57,6 +59,10 @@
     price: '',
     full: '',
     code: '',
+    promo: null,            // CCOO / CPS / JASPAL: percent off the full price typed in "price"
+    count: 1,               // CCOO / CPS / JASPAL clothes: pieces in the photo
+    price2: '',             // full price of the second piece
+    pieces: [newPiece(), newPiece()],
     extras: [],             // added text and pictures
     file: null,             // finished JPEG, built in the background
     rev: 0,                 // bumped on every change so a slow build can tell it is out of date
@@ -69,7 +75,7 @@
     items: [],              // everything kept on this phone, oldest first
     index: -1,
     adding: true,           // the next photo starts a new item instead of replacing this one
-    prefs: { scale: 100, box: 'red', text: 'white', subText: 'white' },
+    prefs: { scale: 100, box: 'red', text: 'white', subText: 'white', promo: 50 },
     blocks: {},             // where each block is drawn, in canvas pixels
     drag: null,
     framing: null,          // id of the added picture being adjusted inside its shape
@@ -226,6 +232,10 @@
     price: it.price,
     full: it.full,
     code: it.code,
+    promo: it.promo,
+    count: it.count,
+    price2: it.price2,
+    pieces: it.pieces,
     extras: it.extras.map(withoutImage),
   });
 
@@ -243,6 +253,7 @@
     const it = newItem(record.id, record.brandId, category);
     const { sizes, chart, sizeScale = 100, moved, price, full, code, extras = [] } = record;
     Object.assign(it, { sizes: new Set(sizes), sizeScale, moved, price, full, code, extras: extras.map(upgradeExtra) });
+    if (record.pieces) Object.assign(it, { promo: record.promo, count: record.count, price2: record.price2, pieces: record.pieces });
     if (chart) Object.assign(it.chart, chart);
     if (Array.isArray(it.chart.custom)) it.chart.custom = it.chart.custom.filter(Boolean).join('\n');   // was one row each
     // Clothes saved when the only choice was the fixed list S เอว 28 to 2XL เอว 36.
@@ -361,6 +372,7 @@
     $('nextBtn').hidden = !onForm;
     $('sendBar').hidden = !onForm;
     $('title').textContent = state.brand && screen !== 'screenBrand' ? state.brand.name : 'ติดราคา';
+    $('title').classList.toggle('long', $('title').textContent.length > 12);
     [...$('steps').children].forEach((bar, i) => bar.classList.toggle('on', i <= SCREENS.indexOf(screen)));
     setStatus('');
     reloadIfIdle();
@@ -420,6 +432,15 @@
 
   function buildCategories(brand) {
     $('categoryGrid').textContent = '';
+    $('promoRow').textContent = '';
+    $('promoRow').hidden = !brand.promos;
+    if (brand.promos) {
+      if (!brand.promos.includes(state.prefs.promo)) state.prefs.promo = brand.promos[0];
+      $('promoRow').appendChild(optionRow('โปร', brand.promos.map((p) => [p, `${p}%`]), state.prefs.promo, (p) => {
+        state.prefs.promo = p;
+        savePrefs();
+      }));
+    }
     brand.categories.forEach((category) => {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -482,7 +503,9 @@
       it.chart.step = item().chart.step;
       it.chart.set = item().chart.set;
       it.sizeScale = item().sizeScale;
+      it.count = item().count;
     }
+    if (state.brand.promos) it.promo = state.prefs.promo;
     Object.assign(it, { img, url });
     state.items.push(it);
     state.index = state.items.length - 1;
@@ -533,6 +556,10 @@
       return;
     }
     const it = item();
+    if (state.brand.promos && it.promo !== state.prefs.promo) {
+      it.promo = state.prefs.promo;
+      changed();
+    }
     if (category !== it.category) {
       it.category = category;
       it.sizes = new Set(allChartSizes(category));
@@ -546,6 +573,7 @@
 
   function openForm() {
     const it = item();
+    paintSaleForm(it);
     priceInput.value = it.price;
     fullInput.value = it.full;
     codeInput.value = it.code;
@@ -689,6 +717,10 @@
     box.textContent = '';
     const it = item();
     const chart = it.category.sizeChart;
+    if (it.category.sale === 'clothes') {
+      buildSaleClothes(box, it);
+      return;
+    }
     if (it.category.sizeSets) {
       box.appendChild(optionRow('ไซส์', it.category.sizeSets.map((s) => [s.id, s.name]), sizeSet(it).id, (id) => {
         if (id === sizeSet(it).id) return;
@@ -759,8 +791,8 @@
 
   function buildSizes() {
     const { category } = item();
-    $('sizePanel').hidden = !category.sizeChart && !category.sizes.length;
-    $('sizeBulk').hidden = isCustom(item());
+    $('sizePanel').hidden = !category.sizeChart && !category.sizes.length && category.sale !== 'clothes';
+    $('sizeBulk').hidden = isCustom(item()) || category.sale === 'clothes';
     buildChart();
     buildSizeButtons();
     $('sizeScaleRow').textContent = '';
@@ -945,6 +977,135 @@
     });
   }
 
+  // --- CCOO / CPS / JASPAL: full price minus the promotion ---
+
+  const isSale = (it) => !!(it && it.category && it.category.sale);
+  const plainNumber = (raw) => String(raw).trim().replace(/,/g, '');
+
+  // 695 at 50% is 348: halves round up, as on the shop's signs.
+  function salePrice(raw, promo) {
+    const full = plainNumber(raw);
+    if (!full) return null;
+    if (!/^\d+(\.\d+)?$/.test(full)) return { text: full, sale: full, full };
+    const sale = Math.round((Number(full) * (100 - promo)) / 100);
+    return { text: `${full}-${promo}%=${sale}`, sale: String(sale), full };
+  }
+
+  function pieceRows(category, piece) {
+    if (piece.kind !== 'top') return [];
+    const { names, step } = category;
+    const base = Number(piece.value);
+    const start = names.indexOf(chartName(piece.size));
+    if (start < 0 || !piece.value.trim() || !Number.isFinite(base)) return [];
+    return names
+      .map((name, i) => ({ key: name, measure: base + (i - start) * step }))
+      .filter((row) => row.measure > 0);
+  }
+
+  // long: "XS อก 50" for one piece; short: "xs50" for the strip under each of two prices.
+  function pieceLabels(category, piece, long) {
+    if (piece.kind !== 'top') return piece.custom.split('\n').map((line) => line.trim()).filter(Boolean);
+    return pieceRows(category, piece)
+      .filter(({ key }) => !piece.off.includes(key))
+      .map(({ key, measure }) => (long ? `${key} อก ${measure}` : `${key.toLowerCase()}${measure}`));
+  }
+
+  function paintSaleForm(it) {
+    const sale = isSale(it);
+    const two = sale && it.category.sale === 'clothes' && it.count === 2;
+    $('priceLabel').textContent = sale ? (two ? 'ราคาเต็ม ตัวที่ 1' : 'ราคาเต็ม') : 'ราคาขาย';
+    priceInput.placeholder = sale ? 'เช่น 695' : 'เช่น 1790';
+    $('fullField').hidden = sale;
+    $('price2Field').hidden = !two;
+    $('price2').value = it.price2;
+    const box = $('saleOpts');
+    box.textContent = '';
+    if (!sale) return;
+    const brand = Catalog.BRANDS.find((b) => b.id === it.brandId);
+    box.appendChild(optionRow('โปร', brand.promos.map((p) => [p, `${p}%`]), it.promo, (p) => {
+      it.promo = p;
+      state.prefs.promo = p;   // the next items follow
+      savePrefs();
+      changed();
+      render();
+    }));
+    if (it.category.sale === 'clothes') {
+      box.appendChild(optionRow('จำนวน', [[1, 'ถ่าย 1 ตัว'], [2, 'ถ่าย 2 ตัว']], it.count, (count) => {
+        it.count = count;
+        paintSaleForm(it);
+        buildSizes();
+        changed();
+        render();
+      }));
+    }
+  }
+
+  function buildSaleClothes(box, it) {
+    for (let i = 0; i < it.count; i++) buildPiece(box, it, it.pieces[i], it.count > 1 ? `ตัวที่ ${i + 1}` : '');
+  }
+
+  function buildPiece(box, it, piece, title) {
+    const { category } = it;
+    if (title) box.appendChild(make('h3', 'piece-head', title));
+    box.appendChild(optionRow('ประเภท', [['top', 'เสื้อ'], ['bottom', 'กางเกง']], piece.kind, (kind) => {
+      piece.kind = kind;
+      sizesChanged();
+      buildSizes();
+    }));
+    if (piece.kind !== 'top') {
+      const wrap = box.appendChild(make('label', 'custom-size'));
+      const area = wrap.appendChild(make('textarea'));
+      Object.assign(area, { value: piece.custom, placeholder: 'พิมพ์ไซส์กางเกงเอง ทีละบรรทัด เช่น S เอว 28', maxLength: CUSTOM_SIZE_CHARS, rows: 3 });
+      area.setAttribute('aria-label', `ไซส์กางเกง ${title}`.trim());
+      area.addEventListener('input', () => {
+        piece.custom = area.value;
+        sizesChanged();
+      });
+      return;
+    }
+    const fields = box.appendChild(make('div', 'chart-fields'));
+    const grid = make('div', 'size-grid piece-grid');
+    const hint = make('p', 'chart-hint');
+    const paintGrid = () => {
+      grid.textContent = '';
+      const rows = pieceRows(category, piece);
+      const wrong = piece.size.trim() && !category.names.includes(chartName(piece.size));
+      if (wrong) hint.textContent = `ไซส์ต้องอยู่ระหว่าง ${category.names[0]} ถึง ${category.names[category.names.length - 1]}`;
+      else hint.textContent = rows.length ? 'แตะไซส์ที่ไม่มีเพื่อเอาออก' : 'กรอกไซส์และอก แล้วไซส์ที่เหลือจะขึ้นมาเอง';
+      rows.forEach(({ key, measure }) => {
+        const btn = grid.appendChild(make('button', '', `${key} อก ${measure}`));
+        btn.type = 'button';
+        const paint = () => {
+          const on = !piece.off.includes(key);
+          btn.classList.toggle('on', on);
+          btn.setAttribute('aria-pressed', on);
+        };
+        btn.addEventListener('click', () => {
+          piece.off = piece.off.includes(key) ? piece.off.filter((k) => k !== key) : [...piece.off, key];
+          paint();
+          sizesChanged();
+        });
+        paint();
+      });
+    };
+    const field = (label, key, attrs) => {
+      const wrap = fields.appendChild(make('label', 'field'));
+      wrap.appendChild(make('span', '', label));
+      const input = wrap.appendChild(make('input'));
+      Object.assign(input, { value: piece[key], autocomplete: 'off', ...attrs });
+      input.addEventListener('input', () => {
+        piece[key] = input.value;
+        paintGrid();
+        sizesChanged();
+      });
+    };
+    field('ไซส์', 'size', { placeholder: 'เช่น XS', autocapitalize: 'characters', spellcheck: false });
+    field('อก', 'value', { placeholder: 'เช่น 38', inputMode: 'decimal' });
+    box.appendChild(grid);
+    box.appendChild(hint);
+    paintGrid();
+  }
+
   // --- Drawing ---
 
   function formatPrice(raw) {
@@ -1037,6 +1198,45 @@
     const { x, y } = placeBlock('price', w, h, 60 * u, 108 * u);
     if (priceText) boxedText(priceText, 800, mainPx, x, y, w, mainH, COLORS[state.prefs.box], COLORS[state.prefs.text]);
     if (fullText) boxedText(fullText, 700, subPx, x, y + (priceText ? mainH : 0), w, subH, '#000000', COLORS[state.prefs.subText]);
+  }
+
+  // A red price box with an optional black strip of sizes under it (CCOO / CPS / JASPAL).
+  function drawSaleBox(name, u, text, strip, w, defaultX) {
+    if (!text && !strip) return;
+    const mainH = 100 * u;
+    const subH = 62 * u;
+    const h = (text ? mainH : 0) + (strip ? subH : 0);
+    const { x, y } = placeBlock(name, w, h, defaultX, 108 * u);
+    if (text) boxedText(text, 800, Math.round(58 * u), x, y, w, mainH, COLORS[state.prefs.box], COLORS[state.prefs.text]);
+    if (strip) boxedText(strip, 700, Math.round(34 * u), x, y + (text ? mainH : 0), w, subH, '#000000', COLORS[state.prefs.subText]);
+  }
+
+  function composeSale(it, u, sizeU) {
+    const { category } = it;
+    const first = salePrice(it.price, it.promo);
+    if (category.sale === 'clothes' && it.count === 1) {
+      // Sample 1: the price after the promotion, the full price under it, sizes bottom left.
+      if (first) drawPriceBlock(u, `${first.sale}.-`, `ราคาปกติ ${first.full}`);
+      const piece = it.pieces[0];
+      const sizes = piece.kind === 'top'
+        ? { labels: pieceLabels(category, piece, true), scale: sizeU }
+        : fitCustomSizes(piece.custom, sizeU);
+      if (sizes.labels.length) drawSizeList(sizes.scale, sizes.labels, category.bottom);
+      return;
+    }
+    if (category.sale === 'clothes') {
+      // Sample 2: two boxes side by side, each with its own sizes.
+      const w = 480 * u;
+      const second = salePrice(it.price2, it.promo);
+      drawSaleBox('price', u, first ? first.text : '', pieceLabels(category, it.pieces[0], false).join(' '), w, 45 * u);
+      drawSaleBox('price2', u, second ? second.text : '', pieceLabels(category, it.pieces[1], false).join(' '), w, OUTPUT - 55 * u - w);
+      return;
+    }
+    // Sample 3: one box in the middle; shoes add their sizes under it.
+    const text = first ? first.text : '';
+    const strip = chosenSizes(it).join(' ');
+    const w = Math.min(OUTPUT * 0.9, Math.max(618 * u, text ? inkOf(text, 800, Math.round(58 * u)).width + 64 * u : 0));
+    drawSaleBox('price', u, text, strip, w, (OUTPUT - w) / 2);
   }
 
   function drawCodeBlock(u, code) {
@@ -1229,6 +1429,12 @@
     const code = it.code.trim().toUpperCase();
     const u = state.prefs.scale / 100;
     const sizeU = u * (it.sizeScale / 100);
+    if (isSale(it)) {
+      composeSale(it, u, sizeU);
+      if (code) drawCodeBlock(u, code);
+      drawExtras(it);
+      return;
+    }
     const sizes = isCustom(it) ? fitCustomSizes(it.chart.custom, sizeU) : { labels: chosenSizes(it), scale: sizeU };
 
     if (priceText || fullText) drawPriceBlock(u, priceText, fullText);
@@ -1461,7 +1667,7 @@
   });
   Camera.init();
 
-  [[priceInput, 'price'], [fullInput, 'full'], [codeInput, 'code']].forEach(([input, key]) => {
+  [[priceInput, 'price'], [fullInput, 'full'], [codeInput, 'code'], [$('price2'), 'price2']].forEach(([input, key]) => {
     input.addEventListener('input', () => {
       item()[key] = input.value;
       if (key === 'code') applyStock(item());
@@ -1533,7 +1739,7 @@
 
   // Topmost first, matching the drawing order.
   function blockAt(p) {
-    return ['code', 'sizes', 'price'].find((name) => {
+    return ['code', 'sizes', 'price2', 'price'].find((name) => {
       const b = state.blocks[name];
       return b && p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
     });

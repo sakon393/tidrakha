@@ -1,5 +1,5 @@
 // Bump VERSION whenever any file changes so phones pick up the new app.
-const VERSION = 'tag-v49';
+const VERSION = 'tag-v50';
 const FILES = [
   './',
   'index.html',

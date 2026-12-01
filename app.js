@@ -719,8 +719,8 @@
     box.textContent = '';
     const it = item();
     const chart = it.category.sizeChart;
-    if (it.category.sale === 'clothes') {
-      buildSaleClothes(box, it);
+    if (isSale(it)) {
+      buildSaleSizes(box, it);
       return;
     }
     if (it.category.sizeSets) {
@@ -775,6 +775,7 @@
 
   function buildSizeButtons() {
     $('sizeGrid').textContent = '';
+    if (isSale(item())) return;   // each ฿ text has its own sizes in chartForm
     sizeRows(item()).forEach(({ key, label }) => {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -793,11 +794,13 @@
 
   function buildSizes() {
     const { category } = item();
-    $('sizePanel').hidden = !category.sizeChart && !category.sizes.length && category.sale !== 'clothes';
-    $('sizeBulk').hidden = isCustom(item()) || category.sale === 'clothes';
+    const sale = isSale(item());
+    $('sizePanel').hidden = !category.sizeChart && !category.sizes.length && category.sale !== 'clothes' && !category.sizeSets;
+    $('sizeBulk').hidden = isCustom(item()) || sale;
     buildChart();
     buildSizeButtons();
     $('sizeScaleRow').textContent = '';
+    if (sale) return;   // CCOO sizes sit under each price and grow with it
     $('sizeScaleRow').appendChild(sliderRow('ขนาดกล่องไซส์', 40, 150, item().sizeScale, (percent) => {
       item().sizeScale = percent;
       sizesChanged();
@@ -833,6 +836,7 @@
     forgetExtra(extra);
     if (state.framing === extra.id) state.framing = null;
     if (state.selected === extra.id) state.selected = null;
+    if (extra.sale) buildSizes();
     extrasChanged();
   }
 
@@ -840,7 +844,7 @@
   function newText(sale) {
     const it = item();
     const extra = sale === true
-      ? { kind: 'text', sale: true, id: nextId(), at: startPoint(it.extras.length), text: '', color: 'white', fill: 'red', px: 58 }
+      ? { kind: 'text', sale: true, id: nextId(), at: { x: 0.5, y: 0.2 + (saleTexts(it).length % 4) * 0.2 }, text: '', color: 'white', fill: 'red', scale: null, piece: newPiece(), set: null, sizes: [] }
       : { kind: 'text', id: nextId(), at: startPoint(it.extras.length), text: '', color: 'white', fill: 'black', px: TEXT_PX };
     it.extras.push(extra);
     return extra;
@@ -941,32 +945,79 @@
       .map(({ key, measure }) => (long ? `${key} อก ${measure}` : `${key.toLowerCase()}${measure}`));
   }
 
+  // CCOO / CPS / JASPAL: every price comes from the ฿ button, so the details panel goes away.
   function paintSaleForm(it) {
     const sale = isSale(it);
-    const two = sale && it.category.sale === 'clothes' && it.count === 2;
-    $('priceLabel').textContent = sale ? (two ? 'ราคาเต็ม ตัวที่ 1' : 'ราคาเต็ม') : 'ราคาขาย';
-    priceInput.placeholder = sale ? 'เช่น 695' : 'เช่น 1790';
-    $('fullField').hidden = sale;
-    $('codeField').hidden = sale;   // CCOO / CPS / JASPAL photos carry no product code
+    $('detailsPanel').hidden = sale;
     $('toolPrice').hidden = !sale;
-    $('price2Field').hidden = !two;
-    $('price2').value = it.price2;
-    const box = $('saleOpts');
-    box.textContent = '';
-    if (!sale) return;
-    if (it.category.sale === 'clothes') {
-      box.appendChild(optionRow('จำนวน', [[1, 'ถ่าย 1 ตัว'], [2, 'ถ่าย 2 ตัว']], it.count, (count) => {
-        it.count = count;
-        paintSaleForm(it);
-        buildSizes();
-        changed();
-        render();
-      }));
-    }
+    $('saleOpts').textContent = '';
   }
 
-  function buildSaleClothes(box, it) {
-    for (let i = 0; i < it.count; i++) buildPiece(box, it, it.pieces[i], it.count > 1 ? `ตัวที่ ${i + 1}` : '');
+  // The ฿ texts of an item, in the order they were added.
+  const saleTexts = (it) => it.extras.filter((extra) => extra.kind === 'text' && extra.sale);
+
+  // The sizes under one ฿ text: "xs38 s40 m42" for clothes, the picked sizes for shoes.
+  function saleStrip(it, extra) {
+    const { category } = it;
+    if (category.sale === 'clothes') return extra.piece ? pieceLabels(category, extra.piece, false).join(' ') : '';
+    const list = saleSizeList(category, extra);
+    const picked = extra.sizes || [];
+    return list.filter((label) => picked.includes(label)).join(' ');
+  }
+
+  function saleSet(category, extra) {
+    const sets = category.sizeSets;
+    return sets ? sets.find((one) => one.id === extra.set) || sets[0] : null;
+  }
+  const saleSizeList = (category, extra) => (saleSet(category, extra) ? saleSet(category, extra).sizes : category.sizes || []);
+
+  function buildSaleSizes(box, it) {
+    const texts = saleTexts(it);
+    if (!texts.length) {
+      box.appendChild(make('p', 'chart-hint', 'แตะปุ่ม ฿ ข้างรูปเพื่อเพิ่มราคา แล้วเลือกไซส์ของแต่ละราคาที่นี่'));
+      return;
+    }
+    texts.forEach((extra, i) => {
+      const priced = salePrice(extra.text, it.promo);
+      const title = `ราคาที่ ${i + 1}${priced ? ` (${priced.text})` : ''}`;
+      if (it.category.sale === 'clothes') {
+        if (!extra.piece) extra.piece = newPiece();
+        buildPiece(box, it, extra.piece, title);
+      } else {
+        buildPickedSizes(box, it, extra, title);
+      }
+    });
+  }
+
+  function buildPickedSizes(box, it, extra, title) {
+    const { category } = it;
+    if (!Array.isArray(extra.sizes)) extra.sizes = [];
+    box.appendChild(make('h3', 'piece-head', title));
+    if (category.sizeSets) {
+      box.appendChild(optionRow('ไซส์', category.sizeSets.map((one) => [one.id, one.name]), saleSet(category, extra).id, (id) => {
+        if (id === saleSet(category, extra).id) return;
+        extra.set = id;
+        extra.sizes = [];   // the other list has different sizes
+        sizesChanged();
+        buildSizes();
+      }));
+    }
+    const grid = box.appendChild(make('div', 'size-grid piece-grid'));
+    saleSizeList(category, extra).forEach((label) => {
+      const btn = grid.appendChild(make('button', '', label));
+      btn.type = 'button';
+      const paint = () => {
+        const on = extra.sizes.includes(label);
+        btn.classList.toggle('on', on);
+        btn.setAttribute('aria-pressed', on);
+      };
+      btn.addEventListener('click', () => {
+        extra.sizes = extra.sizes.includes(label) ? extra.sizes.filter((one) => one !== label) : [...extra.sizes, label];
+        paint();
+        sizesChanged();
+      });
+      paint();
+    });
   }
 
   function buildPiece(box, it, piece, title) {
@@ -1128,46 +1179,7 @@
   // The red sale box: product texts use the same font, height and width as the main price.
   const SALE_H = 100;
   const salePx = (u) => Math.round(58 * u);
-  const saleWidth = (u, text) => Math.min(OUTPUT * 0.9, Math.max(618 * u, text ? inkOf(text, 800, salePx(u)).width + 64 * u : 0));
-
-  // A red price box with an optional black strip of sizes under it (CCOO / CPS / JASPAL).
-  function drawSaleBox(name, u, text, strip, w, defaultX) {
-    if (!text && !strip) return;
-    const mainH = SALE_H * u;
-    const subH = 62 * u;
-    const h = (text ? mainH : 0) + (strip ? subH : 0);
-    const { x, y } = placeBlock(name, w, h, defaultX, 108 * u);
-    if (text) boxedText(text, 800, salePx(u), x, y, w, mainH, COLORS[state.prefs.box], COLORS[state.prefs.text]);
-    if (strip) boxedText(strip, 700, Math.round(34 * u), x, y + (text ? mainH : 0), w, subH, '#000000', COLORS[state.prefs.subText]);
-  }
-
-  function composeSale(it, u, sizeU) {
-    const { category } = it;
-    const first = salePrice(it.price, it.promo);
-    if (category.sale === 'clothes' && it.count === 1) {
-      // Sample 1: the price after the promotion, the full price under it, sizes bottom left.
-      if (first) drawPriceBlock(u, `${first.sale}.-`, `ราคาปกติ ${first.full}`);
-      const piece = it.pieces[0];
-      const sizes = piece.kind === 'top'
-        ? { labels: pieceLabels(category, piece, true), scale: sizeU }
-        : fitCustomSizes(piece.custom, sizeU);
-      if (sizes.labels.length) drawSizeList(sizes.scale, sizes.labels, category.bottom);
-      return;
-    }
-    if (category.sale === 'clothes') {
-      // Sample 2: two boxes side by side, each with its own sizes.
-      const w = 480 * u;
-      const second = salePrice(it.price2, it.promo);
-      drawSaleBox('price', u, first ? first.text : '', pieceLabels(category, it.pieces[0], false).join(' '), w, 45 * u);
-      drawSaleBox('price2', u, second ? second.text : '', pieceLabels(category, it.pieces[1], false).join(' '), w, OUTPUT - 55 * u - w);
-      return;
-    }
-    // Sample 3: one box in the middle; shoes add their sizes under it.
-    const text = first ? first.text : '';
-    const strip = chosenSizes(it).join(' ');
-    const w = saleWidth(u, text);
-    drawSaleBox('price', u, text, strip, w, (OUTPUT - w) / 2);
-  }
+  const saleWidth = (u, text) => Math.min(OUTPUT * 0.9, Math.max(480 * u, text ? inkOf(text, 800, salePx(u)).width + 64 * u : 0));
 
   function drawCodeBlock(u, code) {
     const px = Math.round(24 * u);
@@ -1276,11 +1288,15 @@
     if (extra.sale) {
       const priced = salePrice(extra.text, subject.promo);
       if (!priced) return;
-      const u = state.prefs.scale / 100;
-      const w = saleWidth(u, priced.text);
-      const h = SALE_H * u;
-      const { x, y } = placeExtra(extra, w, h);
-      boxedText(priced.text, 800, salePx(u), x, y, w, h, COLORS[state.prefs.box], COLORS[state.prefs.text]);
+      const u = (extra.scale || state.prefs.scale) / 100;
+      const strip = saleStrip(subject, extra);
+      const stripPx = Math.round(34 * u);
+      const w = Math.min(OUTPUT * 0.9, Math.max(saleWidth(u, priced.text), strip ? inkOf(strip, 700, stripPx).width + 48 * u : 0));
+      const mainH = SALE_H * u;
+      const subH = 62 * u;
+      const { x, y } = placeExtra(extra, w, mainH + (strip ? subH : 0));
+      boxedText(priced.text, 800, salePx(u), x, y, w, mainH, COLORS[state.prefs.box], COLORS[state.prefs.text]);
+      if (strip) boxedText(strip, 700, stripPx, x, y + mainH, w, subH, '#000000', COLORS[state.prefs.subText]);
       return;
     }
     const text = extra.text.trim();
@@ -1369,8 +1385,7 @@
     const code = it.code.trim().toUpperCase();
     const u = state.prefs.scale / 100;
     const sizeU = u * (it.sizeScale / 100);
-    if (isSale(it)) {
-      composeSale(it, u, sizeU);
+    if (isSale(it)) {   // CCOO / CPS / JASPAL: only the ฿ texts, each with its sizes
       drawExtras(it);
       return;
     }
@@ -1423,7 +1438,7 @@
 
   // JPEGs are built ahead of the tap: Safari only allows the share sheet straight
   // from a tap, with no slow work in between.
-  const sendable = (it) => !!(it.category && formatPrice(it.price));
+  const sendable = (it) => !!(it.category && (isSale(it) ? saleTexts(it).some((extra) => salePrice(extra.text, it.promo)) : formatPrice(it.price)));
   let buildTimer = null;
   let building = null;     // item being built
 
@@ -1717,6 +1732,7 @@
       return;
     }
     state.selected = extra.id;
+    if (extra.sale) buildSizes();
     extrasChanged();
   }
 
@@ -1844,9 +1860,10 @@
     const it = item();
     let from;
     if (target.extra && target.extra.kind === 'image') from = target.extra.size;
-    else if (target.extra && !target.extra.sale) from = target.extra.px;
+    else if (target.extra && target.extra.sale) from = target.extra.scale || state.prefs.scale;
+    else if (target.extra) from = target.extra.px;
     else if (target.block === 'sizes') from = it.sizeScale;
-    else from = state.prefs.scale;   // price boxes and product prices grow together
+    else from = state.prefs.scale;   // the brands' price boxes grow together
     if (target.extra) state.selected = target.extra.id;
     state.pinch = { ...target, from, gap: gap() };
   }
@@ -1857,7 +1874,8 @@
     const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     const it = item();
     if (pinch.extra && pinch.extra.kind === 'image') pinch.extra.size = clamp(pinch.from * ratio, 0.08, 1);
-    else if (pinch.extra && !pinch.extra.sale) pinch.extra.px = Math.round(clamp(pinch.from * ratio, 16, 200));
+    else if (pinch.extra && pinch.extra.sale) pinch.extra.scale = Math.round(clamp(pinch.from * ratio, 40, 250));
+    else if (pinch.extra) pinch.extra.px = Math.round(clamp(pinch.from * ratio, 16, 200));
     else if (pinch.block === 'sizes') it.sizeScale = Math.round(clamp(pinch.from * ratio, 40, 150));
     else {
       state.prefs.scale = Math.round(clamp(pinch.from * ratio, 50, 200));

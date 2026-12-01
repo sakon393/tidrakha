@@ -583,7 +583,6 @@
     state.framing = null;
     state.selected = null;
     buildSizes();
-    buildExtras();
     paintCodeHint(it, stockMatch(it));
     show('screenForm');
     renderNav();
@@ -835,7 +834,6 @@
     if (state.framing === extra.id) state.framing = null;
     if (state.selected === extra.id) state.selected = null;
     extrasChanged();
-    buildExtras();
   }
 
   // sale: CCOO / CPS / JASPAL product text, typed as a full price and drawn like "290-50%=145".
@@ -846,17 +844,6 @@
       : { kind: 'text', id: nextId(), at: startPoint(it.extras.length), text: '', color: 'white', fill: 'black', px: TEXT_PX };
     it.extras.push(extra);
     return extra;
-  }
-
-  function addText(sale) {
-    const it = item();
-    it.extras.push(sale === true
-      ? { kind: 'text', sale: true, id: nextId(), at: startPoint(it.extras.length), text: '', color: 'white', fill: 'red', px: 58 }
-      : { kind: 'text', id: nextId(), at: startPoint(it.extras.length), text: '', color: 'white', fill: 'black', px: TEXT_PX });
-    extrasChanged();
-    buildExtras();
-    const inputs = $('textList').querySelectorAll('input');
-    inputs[inputs.length - 1].focus();
   }
 
   async function onExtraPhoto(file) {
@@ -873,8 +860,7 @@
       keepPhoto(extra, blob);
       state.selected = extra.id;
       extrasChanged();
-      buildExtras();
-    } catch (e) {
+      } catch (e) {
       setStatus('เปิดภาพนี้ไม่ได้ ลองเลือกภาพอื่น', true);
     }
   }
@@ -924,82 +910,6 @@
     return row;
   }
 
-  function removeButton(text, extra) {
-    const btn = make('button', 'link danger', text);
-    btn.type = 'button';
-    btn.addEventListener('click', () => removeExtra(extra));
-    return btn;
-  }
-
-  function textCard(extra) {
-    const card = make('div', 'extra-card');
-    const field = card.appendChild(make('label', 'field'));
-    field.appendChild(make('span', '', extra.sale ? 'ราคาเต็มของสินค้าชิ้นนี้' : 'ข้อความ'));
-    const input = field.appendChild(make('input'));
-    Object.assign(input, extra.sale
-      ? { value: extra.text, placeholder: 'เช่น 290', maxLength: 12, autocomplete: 'off', inputMode: 'decimal' }
-      : { value: extra.text, placeholder: 'พิมพ์ข้อความ', maxLength: 80, autocomplete: 'off' });
-    input.addEventListener('input', () => {
-      extra.text = input.value;
-      extrasChanged();
-    });
-    const set = (key) => (value) => {
-      extra[key] = value;
-      extrasChanged();
-    };
-    if (extra.sale) {
-      card.appendChild(make('p', 'chart-hint', 'ขนาด ฟอนต์ และสี เหมือนกล่องราคาหลัก ปรับได้ที่ ปรับสีและขนาด'));
-      card.appendChild(make('div', 'extra-actions')).appendChild(removeButton('ลบข้อความนี้', extra));
-      return card;
-    }
-    const colors = Object.entries(COLOR_NAMES);
-    card.appendChild(optionRow('สีตัวหนังสือ', colors, extra.color, set('color')));
-    card.appendChild(optionRow('พื้นหลัง', [['none', 'ไม่มี'], ...colors], extra.fill, set('fill')));
-    card.appendChild(sliderRow('ขนาด', 16, 200, extra.px, set('px')));
-    const actions = card.appendChild(make('div', 'extra-actions'));
-    actions.appendChild(removeButton('ลบข้อความนี้', extra));
-    return card;
-  }
-
-  function imageCard(extra) {
-    const card = make('div', 'extra-card');
-    card.appendChild(optionRow('รูปทรง', SHAPES, extra.shape, (shape) => {
-      extra.shape = shape;
-      extrasChanged();
-    }));
-    card.appendChild(sliderRow('ขนาดกรอบ', 15, 80, extra.size * 100, (percent) => {
-      extra.size = percent / 100;
-      extrasChanged();
-    }));
-    card.appendChild(sliderRow('ซูมภาพ', 100, 400, extra.zoom * 100, (percent) => {
-      extra.zoom = percent / 100;
-      extrasChanged();
-    }));
-    const framing = state.framing === extra.id;
-    const actions = card.appendChild(make('div', 'extra-actions'));
-    const frameBtn = actions.appendChild(make('button', 'link', framing ? 'จัดภาพเสร็จแล้ว' : 'จัดภาพในกรอบ'));
-    frameBtn.type = 'button';
-    frameBtn.addEventListener('click', () => {
-      state.framing = framing ? null : extra.id;
-      buildExtras();
-      render();
-    });
-    actions.appendChild(removeButton('ลบภาพนี้', extra));
-    if (framing) card.appendChild(make('p', 'extra-tip', 'ลากบนรูปเพื่อเลือกส่วนที่จะโชว์ ถ้าภาพไม่ขยับ ให้ซูมภาพเพิ่มก่อน'));
-    return card;
-  }
-
-  function buildExtras() {
-    $('textList').textContent = '';
-    $('imageList').textContent = '';
-    item().extras.forEach((extra) => {
-      if (extra.kind === 'text') $('textList').appendChild(textCard(extra));
-      else $('imageList').appendChild(imageCard(extra));
-    });
-  }
-
-  // --- CCOO / CPS / JASPAL: full price minus the promotion ---
-
   const isSale = (it) => !!(it && it.category && it.category.sale);
   const plainNumber = (raw) => String(raw).trim().replace(/,/g, '');
 
@@ -1038,7 +948,6 @@
     priceInput.placeholder = sale ? 'เช่น 695' : 'เช่น 1790';
     $('fullField').hidden = sale;
     $('codeField').hidden = sale;   // CCOO / CPS / JASPAL photos carry no product code
-    $('addSaleTextBtn').hidden = !sale;
     $('toolPrice').hidden = !sale;
     $('price2Field').hidden = !two;
     $('price2').value = it.price2;
@@ -1707,7 +1616,7 @@
   // --- Wiring ---
 
   [['productCam', onProduct], ['productLib', onProduct], ['retakeCam', onRetake], ['retakeLib', onRetake],
-    ['extraCam', onExtraPhoto], ['extraLib', onExtraPhoto]].forEach(([id, handler]) => {
+    ].forEach(([id, handler]) => {
     const input = $(id);
     input.addEventListener('change', () => {
       const file = input.files[0];
@@ -1809,7 +1718,6 @@
     }
     state.selected = extra.id;
     extrasChanged();
-    buildExtras();
   }
 
   $('toolText').addEventListener('click', () => {
@@ -1838,8 +1746,6 @@
   });
   window.addEventListener('resize', () => render());
 
-  $('addTextBtn').addEventListener('click', () => addText(false));
-  $('addSaleTextBtn').addEventListener('click', () => addText(true));
 
   $('allSizesBtn').addEventListener('click', () => {
     sizeRows(item()).forEach(({ key }) => item().sizes.add(key));

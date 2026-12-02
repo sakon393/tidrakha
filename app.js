@@ -1026,7 +1026,7 @@
     if (!Array.isArray(extra.sizes)) extra.sizes = [];
     box.appendChild(make('h3', 'piece-head', title));
     if (category.sizeSets) {
-      box.appendChild(optionRow('ไซส์', category.sizeSets.map((one) => [one.id, one.name]), saleSet(category, extra).id, (id) => {
+      box.appendChild(optionRow('แบบไซส์', category.sizeSets.map((one) => [one.id, one.name]), saleSet(category, extra).id, (id) => {
         if (id === saleSet(category, extra).id) return;
         extra.set = id;
         extra.sizes = [];   // the other list has different sizes

@@ -89,7 +89,15 @@
   // sale: 'clothes' = one or two pieces per photo, 'single' = one red price box in the middle.
   const SALE_CATEGORIES = [
     { id: 'clothes', name: 'เสื้อผ้า', icon: '👕', sizes: [], sale: 'clothes', names: ['XS', 'S', 'M', 'L', 'XL', '2XL'], step: 2, bottom: 1020 },
-    { id: 'shoes', name: 'รองเท้า', icon: '👟', sale: 'single', ...menWomen(['40', '41', '42', '43', '44', '45'], ['35', '36', '37', '38', '39', '40']) },
+    // Two size styles: single sizes 35-45, or paired sizes 35/36 to 45/46.
+    {
+      id: 'shoes', name: 'รองเท้า', icon: '👟', sale: 'single',
+      sizes: ['35', '36', '37', '38', '39', '40', '41', '42', '43', '44', '45'],
+      sizeSets: [
+        { id: 'single', name: '35-45', sizes: ['35', '36', '37', '38', '39', '40', '41', '42', '43', '44', '45'] },
+        { id: 'pair', name: '35/36-45/46', sizes: ['35/36', '37/38', '39/40', '41/42', '43/44', '45/46'] },
+      ],
+    },
     { id: 'accessories', name: 'หมวก กระเป๋า สร้อย', icon: '🧢', sizes: [], sale: 'single' },
   ];
 

@@ -40,7 +40,13 @@
 
   const emptyMoved = () => ({ price: null, price2: null, code: null, sizes: null });
   // One piece of clothing on a CCOO / CPS / JASPAL photo. off: sizes tapped out of a top's chart.
-  const newPiece = () => ({ kind: 'top', size: '', value: '', custom: '', off: [] });
+  const newPiece = () => ({ kind: 'top', size: '', value: '', custom: '', off: [], pants: 'num', picks: [] });
+  // CCOO pants: pick from a list, or XS-2XL worked out from one waist like the tops.
+  const PANTS_SIZES = {
+    num: ['24', '25', '26', '27', '28', '29', '30', '32', '34', '36', '38'],
+    kids: ['0', '2', '4', '6', '8'],
+  };
+  const chartPiece = (piece) => piece.kind === 'top' || piece.pants === 'letter';
 
   const allChartSizes = (category) => (category && category.sizeChart ? category.sizeChart.names : []);
 
@@ -582,6 +588,7 @@
     state.drag = null;
     state.framing = null;
     state.selected = null;
+    state.part = null;
     buildSizes();
     paintCodeHint(it, stockMatch(it));
     show('screenForm');
@@ -863,6 +870,7 @@
       it.extras.push(extra);
       keepPhoto(extra, blob);
       state.selected = extra.id;
+      state.part = null;
       extrasChanged();
       } catch (e) {
       setStatus('เปิดภาพนี้ไม่ได้ ลองเลือกภาพอื่น', true);
@@ -927,7 +935,7 @@
   }
 
   function pieceRows(category, piece) {
-    if (piece.kind !== 'top') return [];
+    if (!chartPiece(piece)) return [];
     const { names, step } = category;
     const base = Number(piece.value);
     const start = names.indexOf(chartName(piece.size));
@@ -939,7 +947,10 @@
 
   // long: "XS อก 50" for one piece; short: "xs50" for the strip under each of two prices.
   function pieceLabels(category, piece, long) {
-    if (piece.kind !== 'top') return piece.custom.split('\n').map((line) => line.trim()).filter(Boolean);
+    if (!chartPiece(piece)) {
+      const picks = piece.picks || [];
+      return PANTS_SIZES[piece.pants || 'num'].filter((size) => picks.includes(size));
+    }
     return pieceRows(category, piece)
       .filter(({ key }) => !piece.off.includes(key))
       .map(({ key, measure }) => (long ? `${key} อก ${measure}` : `${key.toLowerCase()}${measure}`));
@@ -989,6 +1000,27 @@
     });
   }
 
+  function buildPantsPicks(box, piece) {
+    if (!Array.isArray(piece.picks)) piece.picks = [];
+    const grid = box.appendChild(make('div', 'size-grid piece-grid'));
+    PANTS_SIZES[piece.pants].forEach((size) => {
+      const btn = grid.appendChild(make('button', '', size));
+      btn.type = 'button';
+      const paint = () => {
+        const on = piece.picks.includes(size);
+        btn.classList.toggle('on', on);
+        btn.setAttribute('aria-pressed', on);
+      };
+      btn.addEventListener('click', () => {
+        piece.picks = piece.picks.includes(size) ? piece.picks.filter((one) => one !== size) : [...piece.picks, size];
+        paint();
+        sizesChanged();
+      });
+      paint();
+    });
+    box.appendChild(make('p', 'chart-hint', 'แตะไซส์ที่มี'));
+  }
+
   function buildPickedSizes(box, it, extra, title) {
     const { category } = it;
     if (!Array.isArray(extra.sizes)) extra.sizes = [];
@@ -1029,16 +1061,18 @@
       buildSizes();
     }));
     if (piece.kind !== 'top') {
-      const wrap = box.appendChild(make('label', 'custom-size'));
-      const area = wrap.appendChild(make('textarea'));
-      Object.assign(area, { value: piece.custom, placeholder: 'พิมพ์ไซส์กางเกงเอง ทีละบรรทัด เช่น S เอว 28', maxLength: CUSTOM_SIZE_CHARS, rows: 3 });
-      area.setAttribute('aria-label', `ไซส์กางเกง ${title}`.trim());
-      area.addEventListener('input', () => {
-        piece.custom = area.value;
+      if (!PANTS_SIZES[piece.pants] && piece.pants !== 'letter') piece.pants = 'num';
+      box.appendChild(optionRow('แบบไซส์', [['num', '24-38'], ['letter', 'XS-2XL'], ['kids', '0-8']], piece.pants, (pants) => {
+        piece.pants = pants;
         sizesChanged();
-      });
-      return;
+        buildSizes();
+      }));
+      if (piece.pants !== 'letter') {
+        buildPantsPicks(box, piece);
+        return;
+      }
     }
+    const word = piece.kind === 'top' ? 'อก' : 'เอว';
     const fields = box.appendChild(make('div', 'chart-fields'));
     const grid = make('div', 'size-grid piece-grid');
     const hint = make('p', 'chart-hint');
@@ -1047,9 +1081,9 @@
       const rows = pieceRows(category, piece);
       const wrong = piece.size.trim() && !category.names.includes(chartName(piece.size));
       if (wrong) hint.textContent = `ไซส์ต้องอยู่ระหว่าง ${category.names[0]} ถึง ${category.names[category.names.length - 1]}`;
-      else hint.textContent = rows.length ? 'แตะไซส์ที่ไม่มีเพื่อเอาออก' : 'กรอกไซส์และอก แล้วไซส์ที่เหลือจะขึ้นมาเอง';
+      else hint.textContent = rows.length ? 'แตะไซส์ที่ไม่มีเพื่อเอาออก' : `กรอกไซส์และ${word} แล้วไซส์ที่เหลือจะขึ้นมาเอง`;
       rows.forEach(({ key, measure }) => {
-        const btn = grid.appendChild(make('button', '', `${key} อก ${measure}`));
+        const btn = grid.appendChild(make('button', '', `${key} ${word} ${measure}`));
         btn.type = 'button';
         const paint = () => {
           const on = !piece.off.includes(key);
@@ -1076,7 +1110,7 @@
       });
     };
     field('ไซส์', 'size', { placeholder: 'เช่น XS', autocapitalize: 'characters', spellcheck: false });
-    field('อก', 'value', { placeholder: 'เช่น 38', inputMode: 'decimal' });
+    field(word, 'value', { placeholder: piece.kind === 'top' ? 'เช่น 38' : 'เช่น 26', inputMode: 'decimal' });
     box.appendChild(grid);
     box.appendChild(hint);
     paintGrid();
@@ -1277,10 +1311,11 @@
     });
   }
 
-  function placeExtra(extra, w, h) {
-    const x = Math.max(0, Math.min(OUTPUT - w, extra.at.x * OUTPUT - w / 2));
-    const y = Math.max(0, Math.min(OUTPUT - h, extra.at.y * OUTPUT - h / 2));
-    blocksOut.extras.push({ extra, x, y, w, h });
+  // part 'sizes': the size box of a ฿ price, a frame of its own.
+  function placeExtra(extra, w, h, at = extra.at, part = null) {
+    const x = Math.max(0, Math.min(OUTPUT - w, at.x * OUTPUT - w / 2));
+    const y = Math.max(0, Math.min(OUTPUT - h, at.y * OUTPUT - h / 2));
+    blocksOut.extras.push({ extra, part, x, y, w, h });
     return { x, y };
   }
 
@@ -1289,14 +1324,20 @@
       const priced = salePrice(extra.text, subject.promo);
       if (!priced) return;
       const u = (extra.scale || state.prefs.scale) / 100;
-      const strip = saleStrip(subject, extra);
-      const stripPx = Math.round(34 * u);
-      const w = Math.min(OUTPUT * 0.9, Math.max(saleWidth(u, priced.text), strip ? inkOf(strip, 700, stripPx).width + 48 * u : 0));
+      const w = saleWidth(u, priced.text);
       const mainH = SALE_H * u;
-      const subH = 62 * u;
-      const { x, y } = placeExtra(extra, w, mainH + (strip ? subH : 0));
+      const { x, y } = placeExtra(extra, w, mainH);
       boxedText(priced.text, 800, salePx(u), x, y, w, mainH, COLORS[extra.fill] || COLORS[state.prefs.box], COLORS[extra.color] || COLORS[state.prefs.text]);
-      if (strip) boxedText(strip, 700, stripPx, x, y + mainH, w, subH, '#000000', COLORS[state.prefs.subText]);
+      const strip = saleStrip(subject, extra);
+      if (!strip) return;
+      const su = (extra.sizeScale || extra.scale || state.prefs.scale) / 100;
+      const stripPx = Math.round(34 * su);
+      const sw = Math.min(OUTPUT * 0.9, inkOf(strip, 700, stripPx).width + 48 * su);
+      const sh = 62 * su;
+      // Sits under its price until it is dragged away.
+      const at = extra.sizeAt || { x: (x + w / 2) / OUTPUT, y: (y + mainH + 14 * u + sh / 2) / OUTPUT };
+      const box = placeExtra(extra, sw, sh, at, 'sizes');
+      boxedText(strip, 700, stripPx, box.x, box.y, sw, sh, '#000000', COLORS[state.prefs.subText]);
       return;
     }
     const text = extra.text.trim();
@@ -1408,7 +1449,7 @@
       return;
     }
     compose(it, ctx, state.blocks);
-    const chosen = (state.blocks.extras || []).find((b) => b.extra.id === state.selected);
+    const chosen = (state.blocks.extras || []).find((b) => b.extra.id === state.selected && b.part === (state.part || null));
     if (chosen) {   // on screen only, never in the sent image
       ctx.save();
       ctx.strokeStyle = '#ffffff';
@@ -1431,8 +1472,9 @@
     btn.style.top = `${Math.max(0, Math.min(canvas.clientHeight - half * 2, (b.y - 6) * k - half))}px`;
   }
 
-  function select(extra) {
+  function select(extra, part = null) {
     state.selected = extra ? extra.id : null;
+    state.part = extra ? part : null;
     render();
   }
 
@@ -1538,6 +1580,7 @@
   function nextItem() {
     state.adding = true;
     show('screenPhoto');
+    if (Camera.supported()) Camera.open(onProduct);   // straight from the tap, so the camera may start
   }
 
   // --- Sliding between items ---
@@ -1763,6 +1806,7 @@
       return;
     }
     state.selected = extra.id;
+    state.part = null;
     if (extra.sale) buildSizes();
     extrasChanged();
   }
@@ -1774,6 +1818,12 @@
   $('toolPrice').addEventListener('click', () => {
     if (!item() || !item().img) return;
     openEditor(newText(true), true);
+  });
+  $('toolImageInput').addEventListener('click', (e) => {
+    if (!Camera.supported()) return;
+    e.preventDefault();
+    if (!item() || !item().img) return;
+    Camera.open(onExtraPhoto, { round: true });
   });
   $('toolImageInput').addEventListener('change', () => {
     const file = $('toolImageInput').files[0];
@@ -1790,8 +1840,18 @@
   $('teCancel').addEventListener('click', () => closeEditor(false));
   $('extraDelete').addEventListener('click', () => {
     const extra = item().extras.find((one) => one.id === state.selected);
-    if (extra) removeExtra(extra);
+    if (!extra) return;
+    if (state.part === 'sizes') clearSaleSizes(extra);
+    else removeExtra(extra);
   });
+
+  // × on a size box takes the sizes off that price; the price stays.
+  function clearSaleSizes(extra) {
+    Object.assign(extra, { piece: newPiece(), sizes: [], sizeAt: null });
+    select(null);
+    buildSizes();
+    extrasChanged();
+  }
   window.addEventListener('resize', () => render());
 
 
@@ -1841,9 +1901,9 @@
   function pinchTarget(mid) {
     const it = item();
     const chosen = it.extras.find((extra) => extra.id === state.selected);
-    if (chosen) return { extra: chosen };
+    if (chosen) return { extra: chosen, part: state.part || null };
     const added = extraAt(mid);
-    if (added) return { extra: added.extra };
+    if (added) return { extra: added.extra, part: added.part };
     const name = blockAt(mid);
     return name ? { block: name } : null;
   }
@@ -1857,12 +1917,16 @@
     if (!target) return;
     const it = item();
     let from;
-    if (target.extra && target.extra.kind === 'image') from = target.extra.size;
+    if (target.part === 'sizes') from = target.extra.sizeScale || target.extra.scale || state.prefs.scale;
+    else if (target.extra && target.extra.kind === 'image') from = target.extra.size;
     else if (target.extra && target.extra.sale) from = target.extra.scale || state.prefs.scale;
     else if (target.extra) from = target.extra.px;
     else if (target.block === 'sizes') from = it.sizeScale;
     else from = state.prefs.scale;   // the brands' price boxes grow together
-    if (target.extra) state.selected = target.extra.id;
+    if (target.extra) {
+      state.selected = target.extra.id;
+      state.part = target.part || null;
+    }
     state.pinch = { ...target, from, gap: gap() };
   }
 
@@ -1871,7 +1935,8 @@
     const ratio = gap() / pinch.gap;
     const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     const it = item();
-    if (pinch.extra && pinch.extra.kind === 'image') pinch.extra.size = clamp(pinch.from * ratio, 0.08, 1);
+    if (pinch.part === 'sizes') pinch.extra.sizeScale = Math.round(clamp(pinch.from * ratio, 40, 250));
+    else if (pinch.extra && pinch.extra.kind === 'image') pinch.extra.size = clamp(pinch.from * ratio, 0.08, 1);
     else if (pinch.extra && pinch.extra.sale) pinch.extra.scale = Math.round(clamp(pinch.from * ratio, 40, 250));
     else if (pinch.extra) pinch.extra.px = Math.round(clamp(pinch.from * ratio, 16, 200));
     else if (pinch.block === 'sizes') it.sizeScale = Math.round(clamp(pinch.from * ratio, 40, 150));
@@ -1887,8 +1952,11 @@
   function onTap(drag) {
     if (drag.added) {
       const { added } = drag;
-      if (state.selected === added.id && added.kind === 'text') openEditor(added, false);
-      else select(added);
+      const part = drag.part || null;
+      const again = state.selected === added.id && (state.part || null) === part;
+      if (again && part === 'sizes') openBoxStyle('sizes');
+      else if (again && added.kind === 'text') openEditor(added, false);
+      else select(added, part);
     } else if (drag.name) {
       select(null);
       openBoxStyle(drag.name === 'price2' ? 'price' : drag.name);
@@ -1913,7 +1981,7 @@
     if (framed) {
       state.drag = { framed, start: p, crop: { ...framed.crop } };
     } else if (added) {
-      state.drag = { added: added.extra, start: p, tap: true, dx: p.x - (added.x + added.w / 2), dy: p.y - (added.y + added.h / 2) };
+      state.drag = { added: added.extra, part: added.part, start: p, tap: true, dx: p.x - (added.x + added.w / 2), dy: p.y - (added.y + added.h / 2) };
     } else if (name) {
       const b = state.blocks[name];
       state.drag = { name, start: p, tap: true, dx: p.x - b.x, dy: p.y - b.y };
@@ -1951,12 +2019,17 @@
     if (drag.tap) {
       if (Math.hypot(p.x - drag.start.x, p.y - drag.start.y) < TAP_PX) return;
       drag.tap = false;
-      if (drag.added) state.selected = drag.added.id;   // moving a text or picture also chooses it
+      if (drag.added) {   // moving a text or picture also chooses it
+        state.selected = drag.added.id;
+        state.part = drag.part || null;
+      }
     }
     if (drag.framed) {
       dragCrop(p);
     } else if (drag.added) {
-      drag.added.at = { x: (p.x - drag.dx) / OUTPUT, y: (p.y - drag.dy) / OUTPUT };
+      const at = { x: (p.x - drag.dx) / OUTPUT, y: (p.y - drag.dy) / OUTPUT };
+      if (drag.part === 'sizes') drag.added.sizeAt = at;
+      else drag.added.at = at;
     } else if (drag.name) {
       it.moved[drag.name] = { x: (p.x - drag.dx) / OUTPUT, y: (p.y - drag.dy) / OUTPUT };
     } else if (drag.swipe) {

@@ -38,8 +38,10 @@
     document.body.classList.remove('cam-open');
   }
 
-  async function open(handler) {
+  // round: a circle viewfinder for pictures that go into a circle on the photo.
+  async function open(handler, options = {}) {
     onPhoto = handler;
+    $('camera').classList.toggle('round', !!options.round);
     $('camera').hidden = false;
     document.body.classList.add('cam-open');
     $('camShot').disabled = true;
@@ -126,12 +128,14 @@
     $('camShot').addEventListener('click', shoot);
     $('camClose').addEventListener('click', stop);
     // The phone's own camera, for when the in-app one is not wanted or cannot start.
-    $('camNative').addEventListener('change', () => {
-      const file = $('camNative').files[0];
-      $('camNative').value = '';
-      const handler = onPhoto;
-      stop();
-      if (file && handler) handler(file);
+    ['camNative', 'camLib'].forEach((id) => {
+      $(id).addEventListener('change', () => {
+        const file = $(id).files[0];
+        $(id).value = '';
+        const handler = onPhoto;
+        stop();
+        if (file && handler) handler(file);
+      });
     });
     document.querySelectorAll('#camModes button').forEach((btn) => {
       btn.addEventListener('click', () => {
